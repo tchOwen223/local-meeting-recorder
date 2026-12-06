@@ -1,0 +1,12 @@
+{
+  "title": "Weekly team call",
+  "me": "Jordan",
+  "people": ["Alex", "Priya", "Sam", "Jordan"],
+  "aliases": { "Pria": "Priya", "Sammy": "Sam" },
+  "glossary": ["Acme (the client)", "Orbit (our product)", "PWA"],
+  "replacements": { "or bit": "Orbit", "a crime": "Acme" },
+  "prints": "enroll/prints.npz",
+  "summary_every_min": 5,
+  "summary_lang": "English",
+  "asr": "parakeet"
+}

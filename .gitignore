@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+models/
+sessions/
+enroll/
+examples/out/
+*.wav
+*.npz
+.DS_Store

@@ -1,0 +1,13 @@
+{
+  "title": "Meeting",
+  "me": "Me",
+  "people": ["Me"],
+  "aliases": {},
+  "glossary": [],
+  "replacements": {},
+  "prints": "enroll/prints.npz",
+  "summary_every_min": 5,
+  "summary_lang": "Traditional Chinese",
+  "asr": "whisper",
+  "lang": "yue"
+}

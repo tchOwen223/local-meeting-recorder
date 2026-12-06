@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meeting recorder</title>
+<style>
+  :root { --ink:#1d1d1f; --mute:#6e6e73; --line:#e5e5ea; --bg:#fafafa; --card:#fff; --accent:#0a66c2; --rec:#d70015; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:16px; padding:10px 18px; border-bottom:1px solid var(--line); background:var(--card); position:sticky; top:0; z-index:2; flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0; font-weight:600; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--rec); display:inline-block; margin-right:6px; animation:blink 1.4s infinite; }
+  .done .dot { background:#8e8e93; animation:none; }
+  @keyframes blink { 50% { opacity:.25; } }
+  .meta { color:var(--mute); font-size:13px; }
+  .meter { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--mute); }
+  .bar { width:70px; height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:#34c759; width:0; transition:width .2s; }
+  .spacer { flex:1; }
+  button { font:inherit; font-size:13px; padding:5px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); cursor:pointer; }
+  button:hover { border-color:#c7c7cc; }
+  button.stop { color:var(--rec); }
+  #pause { font-size:14px; font-weight:600; padding:7px 16px; border-color:#34c759; color:#1d7a32; }
+  #pause.on { background:var(--rec); border-color:var(--rec); color:#fff; }
+  #pausebar { display:none; background:var(--rec); color:#fff; text-align:center; padding:6px; font-weight:600; }
+  #pausebar.on { display:block; }
+  main { display:grid; grid-template-columns: 1.4fr 1fr; gap:0; height:calc(100vh - 60px); }
+  #tr { overflow-y:auto; padding:14px 18px 60px; border-right:1px solid var(--line); }
+  #side { overflow-y:auto; padding:14px 18px 60px; }
+  .ln { display:grid; grid-template-columns: 64px 110px 1fr; gap:8px; padding:3px 0; }
+  .ln .t { color:var(--mute); font-size:12px; padding-top:2px; font-variant-numeric:tabular-nums; }
+  .ln .n { font-weight:600; font-size:13px; padding-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ln .n.weak { opacity:.55; font-style:italic; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:18px 0 6px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:10px; white-space:pre-wrap; font-size:14px; }
+  .card .when { font-weight:600; font-size:12px; color:var(--mute); margin-bottom:4px; white-space:normal; }
+  .spk { display:flex; align-items:center; gap:8px; padding:4px 0; font-size:14px; }
+  .spk .sw { width:10px; height:10px; border-radius:3px; }
+  .spk select, .spk input { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:6px; }
+  .err { color:var(--rec); font-size:12px; }
+  .hint { color:var(--mute); font-size:12px; }
+  #follow { font-size:12px; color:var(--mute); }
+</style>
+</head>
+<body>
+<header id="hd">
+  <h1><span class="dot"></span><span id="title">Meeting</span></h1>
+  <span class="meta" id="meta"></span>
+  <span class="meter">You <span class="bar"><i id="lv-mic"></i></span></span>
+  <span class="meter">Call <span class="bar"><i id="lv-others"></i></span></span>
+  <span class="spacer"></span>
+  <button id="pause" onclick="togglePause()">Pause me</button>
+  <label id="follow"><input type="checkbox" id="auto" checked> follow</label>
+  <button onclick="post('/mark',{note:prompt_note()})">Mark moment</button>
+  <button onclick="post('/summarize',{})">Summarize now</button>
+  <button class="stop" id="stopb" onclick="stopClick()">Stop</button>
+</header>
+<div id="pausebar">Your mic is paused: nothing you say is recorded or written down. Press "Resume me" when you talk to the meeting again.</div>
+<main>
+  <section id="tr"></section>
+  <aside id="side">
+    <h2>So far</h2>
+    <div class="card" id="sofar"><span class="hint">The first notes appear a few minutes in.</span></div>
+    <div id="final"></div>
+    <h2>Who is speaking</h2>
+    <div id="spks"></div>
+    <div class="hint">Wrong name? Pick the right person. A voice that says "I'm Alex" is named on its own.</div>
+    <h2>Notes every few minutes</h2>
+    <div id="sums"></div>
+    <div class="err" id="errs"></div>
+  </aside>
+</main>
+<script>
+let since = 0, names = {}, lines = [], stopArmed = false, people = [];
+const palette = ["#0a66c2","#c2410c","#15803d","#7e22ce","#b45309","#be123c","#0e7490","#4d7c0f","#6d28d9"];
+const colors = {};
+function color(n){ if(!(n in colors)) colors[n] = palette[Object.keys(colors).length % palette.length]; return colors[n]; }
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function prompt_note(){ return "marked"; }
+async function post(url, body){ await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); tick(); }
+function stopClick(){ const b=document.getElementById("stopb"); if(!stopArmed){ stopArmed=true; b.textContent="Click again to stop"; setTimeout(()=>{stopArmed=false;b.textContent="Stop";},4000); return;} post('/stop',{}); b.textContent="Stopping…"; }
+function renderLines(){
+  const tr = document.getElementById("tr");
+  const atBottom = tr.scrollHeight - tr.scrollTop - tr.clientHeight < 80;
+  tr.innerHTML = lines.map(l => {
+    const n = names[l.label] || l.label;
+    const weak = !(l.conf >= 0.4 || l.how === "mic" || l.how === "intro");
+    return `<div class="ln"><span class="t">${l.wall}</span><span class="n ${weak?'weak':''}" style="color:${color(n)}">${esc(n)}</span><span>${esc(l.text)}</span></div>`;
+  }).join("");
+  if (document.getElementById("auto").checked && (atBottom || true)) tr.scrollTop = tr.scrollHeight;
+}
+function renderSide(s){
+  document.getElementById("sofar").innerHTML = s.so_far ? esc(s.so_far) : (s.notes_hint ? '<span class="hint">'+esc(s.notes_hint)+'</span>' : '<span class="hint">The first notes appear a few minutes in (next in '+Math.ceil(s.next_summary_in/60)+' min).</span>');
+  document.getElementById("final").innerHTML = s.final ? '<h2>Final notes</h2><div class="card">'+esc(s.final)+'</div>' : '';
+  document.getElementById("sums").innerHTML = s.summaries.slice().reverse().map(b => `<div class="card"><div class="when">${b.from} to ${b.to}</div>${esc(b.text)}</div>`).join("");
+  const opts = n => ['<option value="">rename…</option>'].concat(people.filter(p=>p!==n).map(p=>`<option>${esc(p)}</option>`)).concat(['<option value="__other">other name…</option>']).join("");
+  document.getElementById("spks").innerHTML = s.speakers.filter(r=>r.samples>0 || r.label!==r.name).map(r => {
+    const n = r.name;
+    return `<div class="spk"><span class="sw" style="background:${color(n)}"></span><b>${esc(n)}</b>${r.label!==n?' <span class="hint">('+esc(r.label)+')</span>':''}<span class="hint">${r.samples} clips</span>
+      <select onchange="ren('${esc(r.label)}', this)">${opts(n)}</select></div>`;
+  }).join("") || '<span class="hint">No voices yet.</span>';
+  document.getElementById("errs").textContent = (s.errors||[]).join("\n");
+}
+function ren(label, sel){
+  let v = sel.value;
+  if (v === "__other") { v = window.prompt("Name for " + label + "?") || ""; }
+  if (v) post('/rename', {label, name: v});
+}
+let paused = false;
+async function togglePause(){ const r = await fetch('/pause',{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({on:!paused})}); const j = await r.json(); setPaused(j.me_paused); }
+function setPaused(p){ paused = p; const b=document.getElementById("pause"); b.textContent = p ? "Resume me" : "Pause me"; b.className = p ? "on" : ""; document.getElementById("pausebar").className = p ? "on" : ""; }
+async function tick(){
+  try {
+    const r = await fetch('/state?since=' + since); const s = await r.json();
+    document.getElementById("title").textContent = s.title;
+    document.title = (s.status==="recording"?"● ":"") + s.title;
+    document.getElementById("hd").className = s.status === "done" ? "done" : "";
+    document.getElementById("meta").textContent = `${s.status} · started ${s.started} · ${s.elapsed}` + (s.queue>2? ` · catching up (${s.queue})`:'');
+    for (const k of ["mic","others"]) { const el = document.getElementById("lv-"+k); const db = (s.levels||{})[k]; el.style.width = db===undefined? "0" : Math.max(0, Math.min(100, (db+60)*1.6)) + "%"; }
+    people = s.people || [];
+    setPaused(!!s.me_paused);
+    const changed = JSON.stringify(names) !== JSON.stringify(s.names);
+    names = s.names;
+    if (s.lines.length) { lines = lines.concat(s.lines); since = s.n; }
+    if (s.lines.length || changed) renderLines();
+    renderSide(s);
+  } catch(e) { document.getElementById("meta").textContent = "recorder not running"; }
+}
+setInterval(tick, 1500); tick();
+</script>
+</body>
+</html>

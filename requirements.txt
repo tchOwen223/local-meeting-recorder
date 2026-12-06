@@ -1,0 +1,12 @@
+# Apple Silicon Mac, Python 3.12. Tested with the versions in brackets.
+numpy                # (2.5)
+scipy                # (1.18)
+soundfile            # (0.14)
+sounddevice          # (0.5)
+torch                # (2.15)
+torchaudio           # (2.11)
+silero-vad           # (6.3)  voice activity detection
+speechbrain          # (1.1)  ECAPA speaker embeddings
+parakeet-mlx         # (0.8)  English speech to text
+mlx-whisper          # (0.4)  other languages (Whisper large-v3-turbo)
+mlx-lm               # (0.32) optional: local summaries with --own-llm
